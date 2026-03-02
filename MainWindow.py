@@ -5,9 +5,13 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow,
     QTableWidget, QTableWidgetItem,
     QVBoxLayout, QHBoxLayout,
-    QWidget, QHeaderView
+    QWidget, QHeaderView,
+    QGridLayout, QLabel,
+    QCheckBox, QSizePolicy
 )
 from PyQt6.QtGui import QFont
+from PyQt6.QtCore import pyqtSignal, pyqtSlot, QObject
+
 
 # User-defined imports
 import ChartWidget
@@ -27,8 +31,21 @@ class MainWindow(QMainWindow):
         # Read in the current investments data
         self.read_investment_csv(investments_path)
 
+        # Create a VBoxLayout for the plots
+        self.plotHBox   = QHBoxLayout()
+
+        # Create a QGridLayout for data selection
+        self.selectionGrid = QGridLayout()
+        
+        # Setup the QGrid for selecting financial data
+        self.setup_grid()
+        
         # Setup the plots for current investment performance
         self.setup_plots()
+
+        # Change the stretch to show more of the canvas    
+        self.plotHBox.setStretch(0,1)
+        self.plotHBox.setStretch(1,7)
 
         # Setup the table for displaying investments data
         self.setup_table()
@@ -37,6 +54,7 @@ class MainWindow(QMainWindow):
         self.centralLayout = QVBoxLayout()
         self.centralLayout.addLayout(self.plotHBox)
         self.centralLayout.addWidget(self.table)
+
 
         # Change the stretch to show more of the canvas
         self.centralLayout.setStretch(0, 3)  # canvas
@@ -63,11 +81,12 @@ class MainWindow(QMainWindow):
         print(self.df.head())  # first 5 rows
 
         # Figure out the size of dataframe
-        self.headers_index_list     = list(self.df.columns)
+        self.headers                = self.df.columns
+        self.headers_index_list     = list(self.headers)
         self.df_size                = self.df.size
         self.df_n_cols              = len(self.headers_index_list)
         self.df_n_rows              = self.df_size  / self.df_n_cols
-        
+
         # Make sure integer division is possible
         if self.df_size.is_integer():
             self.df_size = int(self.df_size)
@@ -83,17 +102,58 @@ class MainWindow(QMainWindow):
         # Display the size for confirmation
         print(f'Table size info:\ntotal elements = {self.df_size }\nn_rows = {self.df_n_rows}\nn_cols = {self.df_n_cols}')
 
-    def setup_plots(self):
+    # Setup a QGrid to store data selections
+    def setup_grid(self):
 
-        # Create a VBoxLayout for the plots
-        self.plotHBox   = QHBoxLayout()
+        # The data is stored as the first column, so we should skip that
+        for idx, value in enumerate(self.headers_index_list):
+
+            if idx == 0:
+                label_temp  = QLabel("Select Data:")
+                self.selectionGrid.addWidget(label_temp,idx,0) # widget, row, column
+                label_temp  = QLabel("Y/N")
+                self.selectionGrid.addWidget(label_temp,idx,1) # widget, row, column
+            else:     
+                # Add the header as a QLabel
+                label_temp  = QLabel(self.headers_index_list[idx])
+                self.selectionGrid.addWidget(label_temp,idx,0) # widget, row, column
+    
+                # Add a QCheckBox for selection
+                check_box   = QCheckBox()     
+                check_box.toggled.connect(lambda checked, i=idx: self.update_plots(checked, i))
+                self.selectionGrid.addWidget(check_box,idx,1) # widget, row, column
+
+        VBox = QVBoxLayout()
+        VBox.addLayout(self.selectionGrid)
+        VBox.addStretch()
+
+
+        # Add the selection grid to the HBox 
+        self.plotHBox.addLayout(VBox)
+ 
+
+    
+    # Setup a Figure Canvas from the imported ChartWidgets class
+    def setup_plots(self):
 
         # Create a Canvas object
         self.canvas     = ChartWidget.ChartWidget()
-        self.canvas.plot(self.df)
+        self.canvas.plot(self.df,self.headers_index_list[1])
 
         self.plotHBox.addWidget(self.canvas)
+
+        # Initialize a set to keep track of the selected data for plotting
+        self.selected_headers = set()
+    
+    @pyqtSlot()
+    def update_plots(self, checked, idx):
+        print(f"check box '{self.headers_index_list[idx]}' pressed. value is {checked}")
           
+        if checked:
+            self.selected_headers.add(self.headers_index_list[idx])
+        else:
+            self.selected_headers.discard(self.headers_index_list[idx])
+        self.canvas.plot(self.df, list(self.selected_headers))
 
     
     # Setup an excel-like table to view the investments data
@@ -111,7 +171,6 @@ class MainWindow(QMainWindow):
 
         # Column headers
         self.table.setHorizontalHeaderLabels(self.headers_index_list)
-
 
 
         # Make the header font smaller so all the text can fit on the screen
